@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>ONYX // CLI</title>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;700;900&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+    <style>
+        :root { --bg: #f5f5f5; --surface: #ffffff; --text: #000000; --border: #000000; --muted: #666666; --pad: 32px; }
+        .dark { --bg: #121212; --surface: #1e1e1e; --text: #ffffff; --border: #333333; --muted: #888888; }
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+        body { font-family: 'Inter', sans-serif; background: var(--bg); color: var(--text); height: 100vh; display: flex; flex-direction: column; overflow: hidden; }
+
+        header { display: grid; grid-template-columns: repeat(12, 1fr); border-bottom: 2px solid var(--border); padding: 20px var(--pad); background: var(--surface); align-items: center; }
+        .brand { grid-column: span 6; font-weight: 900; font-size: 24px; }
+        .ctrl { grid-column: span 6; text-align: right; }
+
+        #stage { display: grid; grid-template-columns: 300px 1fr; flex: 1; overflow: hidden; }
+        aside { border-right: 2px solid var(--border); padding: var(--pad); background: var(--surface); display: flex; flex-direction: column; gap: 40px; }
+        main { padding: var(--pad); overflow-y: auto; }
+
+        .btn { background: var(--text); color: var(--bg); border: 2px solid var(--text); padding: 10px 16px; font-weight: 700; font-size: 11px; text-transform: uppercase; cursor: pointer; transition: 0.1s; }
+        .btn-outline { background: transparent; color: var(--text); }
+        .btn:hover { opacity: 0.8; transform: translateY(-1px); }
+        .btn-outline:hover { background: var(--text); color: var(--bg); }
+
+        .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 20px; }
+        .card { background: var(--surface); padding: 24px; border: 2px solid var(--border); cursor: pointer; transition: 0.2s; }
+        .card:hover { background: var(--text); color: var(--bg); transform: scale(1.02); box-shadow: 6px 6px 0px var(--border); }
+        .card-title { font-weight: 800; font-size: 16px; margin-bottom: 20px; word-break: break-all; }
+        
+        .card:hover .btn-outline { border-color: var(--bg); color: var(--bg); }
+
+        #editor, #preview { position: fixed; inset: 0; background: var(--bg); display: none; z-index: 1000; }
+        #editor { grid-template-columns: 300px 1fr; }
+        #code-area { width: 100%; height: 100%; padding: 40px; border: none; outline: none; background: transparent; color: var(--text); font-family: 'JetBrains Mono'; font-size: 16px; resize: none; }
+        #preview { flex-direction: column; }
+        .bar { padding: 15px 30px; border-bottom: 2px solid var(--border); background: var(--surface); display: flex; justify-content: space-between; align-items: center; }
+        iframe { flex: 1; width: 100%; border: none; background: white; }
+
+        #toast { position: fixed; top: 0; left: 0; width: 100%; background: var(--text); color: var(--bg); padding: 8px; text-align: center; font-weight: 900; font-size: 11px; transform: translateY(-100%); transition: 0.3s; z-index: 5000; }
+    </style>
+</head>
+<body>
+    <div id="toast">SYSTEM_OK</div>
+    <header>
+        <div class="brand">ONYX.CLI</div>
+        <div class="ctrl"><button class="btn btn-outline" onclick="document.body.classList.toggle('dark')">THEME</button></div>
+    </header>
+    <div id="stage">
+        <aside>
+            <div><p style="font-size:10px; font-weight:800; opacity:0.5; margin-bottom:10px;">PROJECT</p><button class="btn" style="width:100%" onclick="loadFiles()">REFRESH</button></div>
+            <div id="stats"><p style="font-size:10px; font-weight:800; opacity:0.5; margin-bottom:10px;">FILES</p><span id="count" style="font-weight:900; font-size:20px;">00</span></div>
+        </aside>
+        <main><div id="grid" class="grid"></div></main>
+    </div>
+
+    <div id="editor">
+        <aside>
+            <h2 id="edit-name" style="word-break:break-all;">file.html</h2>
+            <button class="btn" onclick="save()">SAVE</button>
+            <button class="btn btn-outline" onclick="closeAll()">CLOSE</button>
+        </aside>
+        <textarea id="code-area" spellcheck="false"></textarea>
+    </div>
+
+    <div id="preview">
+        <div class="bar"><span id="pre-name" style="font-weight:900;">PREVIEW</span><button class="btn btn-outline" onclick="closeAll()">EXIT</button></div>
+        <iframe id="frame"></iframe>
+    </div>
+
+    <script>
+        let activeFile = "";
+        const notify = (m) => { const t = document.getElementById('toast'); t.innerText = m; t.style.transform = "translateY(0)"; setTimeout(()=>t.style.transform="translateY(-100%)", 2000); }
+
+        async function loadFiles() {
+            const res = await fetch('/api/list');
+            const files = await res.json();
+            document.getElementById('count').innerText = files.length.toString().padStart(2, '0');
+            const grid = document.getElementById('grid');
+            grid.innerHTML = files.map(f => `
+                <div class="card" onclick="edit('${f}')">
+                    <div class="card-title">${f}</div>
+                    <div style="display:flex; gap:8px;">
+                        <button class="btn btn-outline" onclick="event.stopPropagation(); edit('${f}')">EDIT</button>
+                        <button class="btn btn-outline" onclick="event.stopPropagation(); preview('${f}')">VIEW</button>
+                    </div>
+                </div>
+            `).join('');
+        }
+
+        async function edit(f) {
+            activeFile = f;
+            const res = await fetch(`/api/read?name=${f}`);
+            document.getElementById('code-area').value = await res.text();
+            document.getElementById('edit-name').innerText = f;
+            document.getElementById('editor').style.display = 'grid';
+        }
+
+        async function save() {
+            await fetch('/api/save', {
+                method: 'POST',
+                body: JSON.stringify({ name: activeFile, content: document.getElementById('code-area').value })
+            });
+            notify("SAVED");
+        }
+
+        function preview(f) {
+            document.getElementById('frame').src = `/api/read?name=${f}`;
+            document.getElementById('pre-name').innerText = f;
+            document.getElementById('preview').style.display = 'flex';
+        }
+
+        function closeAll() {
+            document.getElementById('editor').style.display = 'none';
+            document.getElementById('preview').style.display = 'none';
+            document.getElementById('frame').src = "";
+        }
+
+        window.onload = loadFiles;
+    </script>
+</body>
+</html>
